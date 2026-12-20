@@ -2,15 +2,20 @@ import { describe, expect, it } from 'vitest'
 import {
   buildEventCandidates,
   calendarEventKey,
+  candidatesFromState,
+  eventInputKey,
   manualEventKey,
   memoEventKey,
   notesText,
   pickedEventOf,
+  restoreEventState,
   suggestionsFromLines,
   textEventKey,
   toEventRows,
+  verifySuggestions,
   type BuildCandidatesInput,
   type EventCandidate,
+  type EventDraftState,
   type PickedEvent,
 } from '@/lib/event-candidates'
 
@@ -71,6 +76,13 @@ describe('pickedEventOf', () => {
       time: '12:10',
       source: 'memo',
     })
+  })
+
+  it('時刻は HH:MM にそろえる（「9:30」→「09:30」）。時刻としてありえない値は時刻なし', () => {
+    expect(pickedEventOf({ id: 'm1', label: '散歩', meta: '9:30' }, 'memo', DATE).time).toBe('09:30')
+    expect(pickedEventOf({ id: 'm1', label: '散歩', meta: '24:00' }, 'memo', DATE).time).toBeNull()
+    expect(pickedEventOf({ id: 'm1', label: '散歩', meta: '12:60' }, 'memo', DATE).time).toBeNull()
+    expect(pickedEventOf({ id: 'm1', label: '散歩' }, 'memo', DATE).time).toBeNull()
   })
 
   it('終日の予定は時刻なし。鍵には日付が入る', () => {
@@ -237,5 +249,110 @@ describe('toEventRows', () => {
         ord: 1,
       },
     ])
+  })
+})
+
+describe('eventInputKey', () => {
+  const base = { events: 'Aさんとランチ', challenges: '', gratitude: '', freeform: '' }
+  it('前後の空白だけの違いは同じ入力', () => {
+    expect(eventInputKey({ ...base, events: ' Aさんとランチ\n' })).toBe(eventInputKey(base))
+  })
+  it('どの欄が変わっても別の入力（欄をまたいで同じ文字列になっても区別する）', () => {
+    expect(eventInputKey({ ...base, freeform: 'メモ' })).not.toBe(eventInputKey(base))
+    expect(eventInputKey({ ...base, events: 'A', challenges: 'B' })).not.toBe(eventInputKey({ ...base, events: 'AB' }))
+  })
+})
+
+describe('verifySuggestions（AI の候補をサーバーで確かめる）', () => {
+  const notes = '朝ジムで５ｋｍ走った\nAさんと、ランチ'
+  it('本人の言葉と照合できたものだけを、本人の文字で残す。捨てた数を数える', () => {
+    const { items, dropped } = verifySuggestions(notes, [
+      { title: 'ジムで5km', categories: ['exercise', 'zzz'] },
+      { title: 'Aさんとランチ', categories: ['people', 'food'] },
+      { title: 'Aさんと昼食', categories: ['people'] },
+      { title: 'x'.repeat(10) },
+      'ジム',
+      null,
+    ])
+    expect(items).toEqual([
+      { title: 'ジムで５ｋｍ', categories: ['exercise'] },
+      { title: 'Aさんと、ランチ', categories: ['people', 'food'] },
+    ])
+    expect(dropped).toBe(4)
+  })
+
+  it('同じできごとは 1 件（捨てた数には数えない）', () => {
+    const { items, dropped } = verifySuggestions(notes, [{ title: 'Aさんとランチ' }, { title: 'Aさんと、ランチ' }])
+    expect(items.map((i) => i.title)).toEqual(['Aさんと、ランチ'])
+    expect(dropped).toBe(0)
+  })
+
+  it('本文に含まれていても、50 字を超える題名は候補にしない（文をまるごと題名にしない）', () => {
+    const long = 'あ'.repeat(51)
+    expect(verifySuggestions(long, [{ title: long }])).toEqual({ items: [], dropped: 1 })
+  })
+
+  it('配列でなければ何もしない', () => {
+    expect(verifySuggestions(notes, 'ジム')).toEqual({ items: [], dropped: 0 })
+  })
+})
+
+describe('candidatesFromState（下書き画面の候補）', () => {
+  const state = (over: Partial<EventDraftState> = {}): EventDraftState => ({
+    events: '・09:30 朝会\nAさんとランチした',
+    challenges: '',
+    gratitude: '',
+    freeform: '',
+    pickedEvents: [cal('ev1', '朝会', '09:30')],
+    eventSuggestions: null,
+    eventChoices: {},
+    ...over,
+  })
+
+  it('いまの入力の候補を使い、選んで入れた予定と合わせる', () => {
+    const st = state()
+    const cs = candidatesFromState(
+      { ...st, eventSuggestions: { key: eventInputKey(st), source: 'ai', items: [{ title: 'Aさんとランチ', categories: ['food'] }] } },
+      DATE,
+      []
+    )
+    expect(cs.map((c) => [c.title, c.source])).toEqual([
+      ['朝会', 'calendar'],
+      ['Aさんとランチ', 'ai'],
+    ])
+  })
+
+  it('入力が変わったあとの古い候補は使わない', () => {
+    const cs = candidatesFromState(
+      state({ eventSuggestions: { key: 'old', source: 'ai', items: [{ title: 'Aさんとランチ', categories: [] }] } }),
+      DATE,
+      []
+    )
+    expect(titles(cs)).toEqual(['朝会'])
+  })
+})
+
+describe('restoreEventState（端末に残っていた値を読み戻す）', () => {
+  it('形の崩れた項目だけを捨てる', () => {
+    expect(
+      restoreEventState({
+        pickedEvents: [memo('m1', '散歩', '07:10'), { key: 'k', title: 3 }, { key: 'k', title: 't', time: null, source: 'ai' }, null],
+        eventSuggestions: { key: 'k', source: 'ai', items: [{ title: 'ランチ', categories: ['food', 'zzz'] }, { title: 1 }] },
+        eventChoices: { a: { on: false, categories: ['people'] }, b: { on: 'no' }, c: null },
+      })
+    ).toEqual({
+      pickedEvents: [memo('m1', '散歩', '07:10')],
+      eventSuggestions: { key: 'k', source: 'ai', items: [{ title: 'ランチ', categories: ['food'] }] },
+      eventChoices: { a: { on: false, categories: ['people'] } },
+    })
+  })
+
+  it('値がなければ空（古い版のアプリが残した値）', () => {
+    expect(restoreEventState({})).toEqual({ pickedEvents: [], eventSuggestions: null, eventChoices: {} })
+    expect(restoreEventState({ pickedEvents: 'x', eventSuggestions: { key: 1 }, eventChoices: [] })).toEqual({
+      pickedEvents: [],
+      eventSuggestions: null,
+      eventChoices: {},
+    })
   })
 })

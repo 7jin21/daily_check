@@ -42,6 +42,33 @@ export function isVerbatimIn(source: string, title: string): boolean {
   return t.length >= 2 && normalizeForMatch(source).includes(t)
 }
 
+/**
+ * title と同じ言葉（正規化して比べる）を本人の入力 source の中から探し、その部分を source の文字のまま返す。
+ * AI が全角を半角にしたり、間の読点を落としたりしても、残す題名は本人が書いた文字にする（見つからなければ null）。
+ * source を 1 文字ずつ正規化し、正規化したあとの各文字が source のどこから来たかを覚えておいて、元の範囲に戻す
+ */
+export function verbatimSpan(source: string, title: string): string | null {
+  let target = ''
+  for (const ch of title) target += normalizeForMatch(ch)
+  if (target.length < 2) return null
+  let norm = ''
+  const from: number[] = []
+  const to: number[] = []
+  let i = 0
+  for (const ch of source) {
+    const n = normalizeForMatch(ch)
+    for (let k = 0; k < n.length; k++) {
+      from.push(i)
+      to.push(i + ch.length)
+    }
+    norm += n
+    i += ch.length
+  }
+  const at = norm.indexOf(target)
+  if (at < 0) return null
+  return source.slice(from[at], to[at + target.length - 1])
+}
+
 /** 片方がもう片方を含むとき、同じできごととみなす長さの比（「会議」と「企画会議の資料作り」は別のできごと） */
 const SAME_EVENT_MIN_RATIO = 0.4
 

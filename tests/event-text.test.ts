@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanEventTitle, isVerbatimIn, normalizeForMatch, positionIn, sameEvent } from '@/lib/event-text'
+import { cleanEventTitle, isVerbatimIn, normalizeForMatch, positionIn, sameEvent, verbatimSpan } from '@/lib/event-text'
 
 describe('normalizeForMatch', () => {
   it('全角の英数字・記号を半角にそろえ、小文字にする', () => {
@@ -96,5 +96,32 @@ describe('positionIn', () => {
   it('見つからなければ -1', () => {
     expect(positionIn(notes, '映画')).toBe(-1)
     expect(positionIn(notes, '')).toBe(-1)
+  })
+})
+
+describe('verbatimSpan（残す題名を、本人が書いた文字に戻す）', () => {
+  it('全角・半角や大文字・小文字の違いは、本人の書き方に戻す', () => {
+    expect(verbatimSpan('朝ジムで５ｋｍ走った', 'ジムで5km')).toBe('ジムで５ｋｍ')
+    expect(verbatimSpan('Zoom会議に出た', 'zoom会議')).toBe('Zoom会議')
+  })
+
+  it('間の読点・空白を落とした題名は、本人が書いたとおりに戻す（前後の記号は含めない）', () => {
+    expect(verbatimSpan('今日は、Aさんと、ランチ。', 'Aさんとランチ')).toBe('Aさんと、ランチ')
+    expect(verbatimSpan('・ 定例会議 ', '定例会議')).toBe('定例会議')
+  })
+
+  it('同じ言葉が何度も出てくるときは最初の場所', () => {
+    expect(verbatimSpan('会議、また会議', '会議')).toBe('会議')
+  })
+
+  it('含まれない・短すぎるときは null', () => {
+    expect(verbatimSpan('Aさんとランチした', 'Bさんとランチ')).toBeNull()
+    expect(verbatimSpan('Aさんとランチした', 'A')).toBeNull()
+    expect(verbatimSpan('Aさんとランチした', '、。')).toBeNull()
+  })
+
+  it('1 文字が正規化で何文字かに変わっても、元の範囲に戻せる', () => {
+    expect(verbatimSpan('㈱ABCに訪問', '株ABCに訪問')).toBe('㈱ABCに訪問')
+    expect(verbatimSpan('10㌔走った', '10キロ')).toBe('10㌔')
   })
 })

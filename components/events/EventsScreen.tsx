@@ -61,9 +61,11 @@ export default function EventsScreen({ params, today, rows, diaries, total, next
           <MirrorMark size={48} className="empty-mark" />
           <p className="font-medium text-lg text-[var(--foreground)]">できごとは、まだありません</p>
           <p className="text-sm mt-2 leading-relaxed">
-            その日にあったことを、ひとつずつ残しておけます。
+            夜の記録を保存すると、書いたことの中から
             <br />
-            あとから、カテゴリや言葉でたどれます。
+            できごとが、ここに溜まっていきます。
+            <br />
+            ここから、ひとつずつ足すこともできます。
           </p>
           <div className="mt-6">
             <AddEventButton date={null} variant="button" />
