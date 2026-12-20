@@ -1,10 +1,12 @@
 import { notFound } from 'next/navigation'
+import DayEvents from '@/components/events/DayEvents'
 import EventsScreen, { type EventsLoadState } from '@/components/events/EventsScreen'
 import { parseEventsParams, type DayEvent } from '@/lib/events-query'
 import { subtractDays, todayJST } from '@/lib/jst'
 
 // 開発専用: できごとの一覧を、ログインや DB なしで確かめる（デザイン確認用。本番では 404）
 // ?state=empty | missing | error ／ 絞り込み: ?cat=people ・ ?star=1 ・ ?q=ランチ（見本の中で絞り込む）
+// ?part=day: 日記の詳細画面に置く「その日のできごと」の目次（&state=empty で何もない日）
 // 編集シートは開けるが、保存はできない（ログインしていないので、エラーの見た目を確かめられる）
 
 function sampleEvents(today: string): DayEvent[] {
@@ -42,7 +44,7 @@ function sampleEvents(today: string): DayEvent[] {
 export default async function DevEventsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ state?: string; cat?: string; star?: string; q?: string }>
+  searchParams: Promise<{ state?: string; cat?: string; star?: string; q?: string; part?: string }>
 }) {
   if (process.env.NODE_ENV === 'production') notFound()
   const sp = await searchParams
@@ -51,6 +53,14 @@ export default async function DevEventsPage({
   const state: EventsLoadState = sp.state === 'missing' ? 'missing-table' : sp.state === 'error' ? 'error' : 'ok'
 
   const rows = sp.state === 'empty' ? [] : sampleEvents(today)
+
+  if (sp.part === 'day') {
+    return (
+      <div className="px-4 pt-6 pb-8">
+        <DayEvents date={today} events={rows.filter((r) => r.event_date === today)} />
+      </div>
+    )
+  }
   const filtered = rows.filter(
     (r) =>
       (!params.cat || (params.cat === 'none' ? r.categories.length === 0 : r.categories.includes(params.cat))) &&

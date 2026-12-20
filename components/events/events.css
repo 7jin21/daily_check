@@ -387,3 +387,11 @@ html:has(.ev-sheet[open]) {
     transition: none;
   }
 }
+
+/* 日記の詳細画面の小さな目次（行を詰める。最後の行の罫は引かない） */
+.ev-compact .ev-row {
+  padding: 9px 0;
+}
+.ev-compact li:last-child .ev-row {
+  border-bottom: none;
+}
