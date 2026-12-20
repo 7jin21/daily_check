@@ -6,6 +6,7 @@ import { formatJSTDate, todayJST } from '@/lib/jst'
 import { energyLabel, moodLabel } from '@/lib/constants'
 import { EnergyGlyph, MoodGlyph } from '@/components/ui/StateGlyphs'
 import { ArrowLeftIcon, ArrowRightIcon, ChevronRightIcon, MirrorMark, PlusIcon, SearchIcon } from '@/components/ui/icons'
+import { sanitizeSearchQuery, SEARCH_QUERY_MAX } from '@/lib/search-query'
 
 interface Entry {
   id: string
@@ -28,12 +29,6 @@ function shiftMonth(monthStr: string, delta: number): string {
 }
 
 const PAGE_SIZE = 60
-
-// PostgREST の or() はカンマ・括弧が構文になるため取り除き、
-// ilike のワイルドカードもエスケープする
-function sanitizeQuery(raw: string): string {
-  return raw.replace(/[,()]/g, ' ').replace(/[%_\\]/g, '\\$&').trim().slice(0, 50)
-}
 
 function ViewToggle({ view }: { view: 'list' | 'calendar' }) {
   const item = (active: boolean) =>
@@ -114,8 +109,8 @@ export default async function EntriesPage({ searchParams }: Props) {
     )
   }
 
-  const rawQuery = (params.q ?? '').trim().slice(0, 50)
-  const q = sanitizeQuery(rawQuery)
+  const rawQuery = (params.q ?? '').trim().slice(0, SEARCH_QUERY_MAX)
+  const q = sanitizeSearchQuery(rawQuery)
   // タグで絞り込む（同じテーマの記録を時系列でたどる）
   // 配列リテラルの区切り文字は取り除く（PostgREST の cs フィルタを壊さないように）
   const tag = (params.tag ?? '').replace(/[{},"\\]/g, '').trim().slice(0, 30)

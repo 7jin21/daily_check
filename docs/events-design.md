@@ -50,7 +50,7 @@
 
 ## 2. 最終仕様（MVP）
 
-### 2-1. データ：`supabase/migrations/004_day_events.sql`
+### 2-1. データ：`supabase/migrations/20261220090000_day_events.sql`（既存の最新が日時の名前 `20261101221850_…` のため、それより後に並ぶ名前にする）
 
 ```sql
 -- できごと: その日に起きたこと・したことを 1 件ずつ。日記とは日付でつながる（外部キーは持たない）
@@ -157,7 +157,7 @@ create trigger day_events_updated_at before update on public.day_events
 
 | Step | 内容 | 主なファイル | 完了条件・テスト | 目安 |
 |---|---|---|---|---|
-| **1. 器と純粋関数** | マイグレーション、カテゴリ定義、正規化・照合、候補の突き合わせ、一覧の条件の読み取り・日付でのページ送り・日ごとのまとめ | `004_day_events.sql`、`lib/event-categories.ts`、`lib/event-text.ts`、`lib/event-candidates.ts`、`lib/events-query.ts` | 単体テスト：正規化（全角・記号）、照合（言い換えを捨てる）、突き合わせ①〜④、鍵が毎回同じになること、ページの境目、URL の不正な値 | 0.5〜1 日 |
+| **1. 器と純粋関数** | マイグレーション、カテゴリ定義、正規化・照合、候補の突き合わせ、一覧の条件の読み取り・日付でのページ送り・日ごとのまとめ | `20261220090000_day_events.sql`、`lib/event-categories.ts`、`lib/event-text.ts`、`lib/event-candidates.ts`、`lib/events-query.ts` | 単体テスト：正規化（全角・記号）、照合（言い換えを捨てる）、突き合わせ①〜④、鍵が毎回同じになること、ページの境目、URL の不正な値 | 0.5〜1 日 |
 | **2. 一覧と編集シート** | `view=events`、絞り込み、検索、ページ送り、追加・編集・削除 | `app/entries/page.tsx`（振り分けのみ）、`components/events/EventsView.tsx`・`EventTimeline.tsx`・`EventFilters.tsx`・`EventSheet.tsx`・`CategoryChips.tsx`、`lib/day-events.ts` | 手で追加したできごとが一覧に出て、絞り込み・検索・編集・削除ができる。テーブルが未作成でも画面が落ちない | 1〜1.5 日 |
 | **3. 詳細画面** | 小さな目次、追加・編集、削除の文言 | `app/entries/[date]/page.tsx`、`components/events/DayEvents.tsx`、`DeleteEntryButton.tsx` | 詳細画面からの追加が一覧にも出る | 0.5 日 |
 | **4. 夜の流れとつなぐ** | 切り出しの API、ストア、`NotesStep`、下書き画面の候補、保存後の 1 行 | `app/api/event-candidates/route.ts`、`stores/checkin.ts`、`NotesStep.tsx`、`app/draft/page.tsx`、`components/draft/EventCandidates.tsx`、`SavedView.tsx` | API のテスト（GROQ を差し替えて、言い換えを捨てる・カテゴリを絞る・失敗時に代わりの結果を返す）、突き合わせのテスト、保存の流れ（古い応答を反映しない）。ひとこと・予定・文章・音声のどれから書いても候補が出る | 1.5〜2 日 |
