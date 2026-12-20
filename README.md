@@ -999,7 +999,7 @@ create policy "entries: own rows only"
 
 ### `day_events` — できごと（1 日に何件でも）
 
-日記とは日付でゆるくつながる（外部キーは持たない。日記を消してもできごとは残る）。RLS は「自分の行だけ」（`day_events: own rows only`）。`(user_id, dedupe_key)` が一意で、同じ鍵の 2 回目の登録は無視する（`upsert` の `ignoreDuplicates`）。マイグレーションは `20261220090000_day_events.sql`。
+日記とは日付でゆるくつながる（外部キーは持たない。日記を消してもできごとは残る）。RLS は「自分の行だけ」（`day_events: own rows only`）で、ログインしていない役割（`anon`）には権限を与えない。`(user_id, dedupe_key)` が一意で、同じ鍵の 2 回目の登録は無視する（`upsert` の `ignoreDuplicates`）。マイグレーションは `20261220090000_day_events.sql`。
 
 | カラム | 型 | 説明 |
 |-------|-----|------|

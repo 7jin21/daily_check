@@ -41,6 +41,9 @@ create policy "day_events: own rows only"
   with check (user_id = (select auth.uid()));
 
 revoke all on public.day_events from anon;
+-- ログインした利用者の権限は明示する（新しいテーブルを API に自動で公開しない設定のプロジェクトでも動くように。
+-- 読み書きできる行は上のポリシーで自分の分だけに絞られる。notion_sync_state と同じ）
+grant select, insert, update, delete on public.day_events to authenticated;
 
 create trigger day_events_updated_at
   before update on public.day_events
