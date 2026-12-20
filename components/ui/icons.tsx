@@ -175,6 +175,13 @@ export const AutoThemeIcon = (p: IconProps) => (
   </Icon>
 )
 
+/** 星（大切なできごとの印）。filled で塗りつぶす */
+export const StarIcon = ({ filled = false, ...p }: IconProps & { filled?: boolean }) => (
+  <Icon fill={filled ? 'currentColor' : 'none'} {...p}>
+    <path d="m12 3.8 2.45 5.2 5.65.7-4.15 3.9 1.07 5.6L12 16.45 6.98 19.2l1.07-5.6L3.9 9.7l5.65-.7Z" />
+  </Icon>
+)
+
 export const SearchIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="11" cy="11" r="6.5" />

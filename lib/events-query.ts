@@ -125,3 +125,14 @@ export function formatEventTime(value: string | null | undefined): string | null
   const m = /^(\d{2}):(\d{2})/.exec(value)
   return m ? `${m[1]}:${m[2]}` : null
 }
+
+/**
+ * できごとのテーブルがまだ無い（マイグレーションを適用する前の）エラーか。
+ * 画面を落とさず「準備がまだ」と伝えるために使う（PostgREST: PGRST205 ／ Postgres: 42P01）
+ */
+export function isMissingTableError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const e = error as { code?: unknown; message?: unknown }
+  if (e.code === 'PGRST205' || e.code === '42P01') return true
+  return typeof e.message === 'string' && /day_events/.test(e.message) && /does not exist|schema cache/i.test(e.message)
+}

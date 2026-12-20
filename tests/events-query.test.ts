@@ -5,6 +5,7 @@ import {
   formatEventTime,
   groupEventsByDay,
   isCalendarDate,
+  isMissingTableError,
   parseEventsParams,
 } from '@/lib/events-query'
 import { subtractDays } from '@/lib/jst'
@@ -165,5 +166,19 @@ describe('formatEventTime', () => {
     expect(formatEventTime(null)).toBeNull()
     expect(formatEventTime('')).toBeNull()
     expect(formatEventTime('9:30')).toBeNull()
+  })
+})
+
+describe('isMissingTableError', () => {
+  it('テーブルがまだ無いエラーを見分ける（PostgREST・Postgres・文言）', () => {
+    expect(isMissingTableError({ code: 'PGRST205', message: "Could not find the table 'public.day_events' in the schema cache" })).toBe(true)
+    expect(isMissingTableError({ code: '42P01', message: 'relation "public.day_events" does not exist' })).toBe(true)
+    expect(isMissingTableError(new Error('relation "public.day_events" does not exist'))).toBe(true)
+  })
+
+  it('ほかのエラーは違う', () => {
+    expect(isMissingTableError({ code: '42501', message: 'permission denied for table day_events' })).toBe(false)
+    expect(isMissingTableError(new Error('Failed to fetch'))).toBe(false)
+    expect(isMissingTableError(null)).toBe(false)
   })
 })
