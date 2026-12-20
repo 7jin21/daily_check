@@ -9,7 +9,8 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run && node --test tests/*.test.cjs",
-    "eval:draft": "tsx scripts/eval-draft.ts"
+    "eval:draft": "tsx scripts/eval-draft.ts",
+    "eval:events": "tsx scripts/eval-events.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.0",

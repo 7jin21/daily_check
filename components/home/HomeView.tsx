@@ -108,7 +108,7 @@ export function OnboardingView({ model, now }: { model: HomeModel; now: Date }) 
   const steps = [
     { title: '気分をタップする', body: '必須は気分とエネルギーの2つだけ。30秒で終わります。' },
     { title: 'ひとこと書く', body: '話すだけでも大丈夫。あなたの言葉のまま、AI が読みやすく整えます。' },
-    { title: '続けるほど、自分が見えてくる', body: '気分の波や、大切にしているものが少しずつ浮かび上がります。' },
+    { title: '続けるほど、自分が見えてくる', body: '気分の波や、大切にしているものが少しずつ浮かび上がります。書いたことの中から、できごとも一覧に溜まっていきます。' },
   ]
   return (
     <div className="im-home">

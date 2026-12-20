@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildEventCandidates,
-  calendarEventKey,
   candidatesFromState,
   eventInputKey,
   manualEventKey,
-  memoEventKey,
   notesText,
-  pickedEventOf,
-  restoreEventState,
   suggestionsFromLines,
   textEventKey,
   toEventRows,
@@ -16,8 +12,8 @@ import {
   type BuildCandidatesInput,
   type EventCandidate,
   type EventDraftState,
-  type PickedEvent,
 } from '@/lib/event-candidates'
+import { calendarEventKey, memoEventKey, pickedEventOf, restoreEventState, type PickedEvent } from '@/lib/event-draft-state'
 
 const DATE = '2026-12-20'
 
@@ -278,22 +274,22 @@ describe('verifySuggestions（AI の候補をサーバーで確かめる）', ()
       { title: 'ジムで５ｋｍ', categories: ['exercise'] },
       { title: 'Aさんと、ランチ', categories: ['people', 'food'] },
     ])
-    expect(dropped).toBe(4)
+    expect(dropped).toEqual(['Aさんと昼食', 'x'.repeat(10), '（形の崩れた候補）', '（形の崩れた候補）'])
   })
 
   it('同じできごとは 1 件（捨てた数には数えない）', () => {
     const { items, dropped } = verifySuggestions(notes, [{ title: 'Aさんとランチ' }, { title: 'Aさんと、ランチ' }])
     expect(items.map((i) => i.title)).toEqual(['Aさんと、ランチ'])
-    expect(dropped).toBe(0)
+    expect(dropped).toEqual([])
   })
 
   it('本文に含まれていても、50 字を超える題名は候補にしない（文をまるごと題名にしない）', () => {
     const long = 'あ'.repeat(51)
-    expect(verifySuggestions(long, [{ title: long }])).toEqual({ items: [], dropped: 1 })
+    expect(verifySuggestions(long, [{ title: long }])).toEqual({ items: [], dropped: [long] })
   })
 
   it('配列でなければ何もしない', () => {
-    expect(verifySuggestions(notes, 'ジム')).toEqual({ items: [], dropped: 0 })
+    expect(verifySuggestions(notes, 'ジム')).toEqual({ items: [], dropped: [] })
   })
 })
 

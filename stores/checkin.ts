@@ -3,12 +3,13 @@ import { persist } from 'zustand/middleware'
 import { STORAGE_KEYS } from '@/lib/constants'
 import type { DraftResult } from '@/lib/offline-draft'
 import type { DraftMode } from '@/lib/draft-compose'
+// できごとは、ストアに残す形と読み戻しだけを読み込む（照合・候補の組み立ては下書き画面だけが使う。lib/event-candidates.ts）
 import {
   restoreEventState,
   type EventChoice,
   type EventSuggestionsCache,
   type PickedEvent,
-} from '@/lib/event-candidates'
+} from '@/lib/event-draft-state'
 
 /** 覚えておく「入れた ひとこと・予定」の数（同じ項目は 1 件。古いものから捨てる） */
 const MAX_PICKED_EVENTS = 50

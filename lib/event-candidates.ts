@@ -3,7 +3,15 @@
 //   1. チェックインで「今日あったこと」に選んで入れた ひとこと・予定（時刻つき。NotesStep が記録する）
 //   2. 本人の入力から見つけた候補（AI が本人の文から切り出したもの。AI が使えないときは、箇条書きの行）
 // どちらも「本人の言葉そのまま」であることを照合してから使い、重なるものは 1 件にまとめる。
+// ストアに残す形とその読み戻し・ひとこと・予定の記録は lib/event-draft-state.ts（ストアを使うすべての画面に読み込まれるため、分けてある）。
 import { normalizeCategories, type EventCategory } from '@/lib/event-categories'
+import {
+  clipEventKey,
+  type EventChoice,
+  type EventDraftFields,
+  type EventSuggestion,
+  type PickedEvent,
+} from '@/lib/event-draft-state'
 import {
   cleanEventTitle,
   EVENT_TITLE_MAX,
@@ -15,29 +23,10 @@ import {
   verbatimSpan,
 } from '@/lib/event-text'
 
+export type { EventChoice, EventSuggestion, EventSuggestionsCache, PickedEvent } from '@/lib/event-draft-state'
+
 /** できごとの出どころ（DB の source 列） */
 export type EventSource = 'manual' | 'memo' | 'calendar' | 'ai' | 'line'
-
-/** チェックインで「今日あったこと」に入れた ひとこと・予定 */
-export interface PickedEvent {
-  key: string
-  title: string
-  /** HH:MM（終日の予定は null） */
-  time: string | null
-  source: 'memo' | 'calendar'
-}
-
-/** 本人の入力から見つけた候補（AI の切り出し、または箇条書きの行） */
-export interface EventSuggestion {
-  title: string
-  categories: EventCategory[]
-}
-
-/** 下書き画面で本人が変えたオン／オフとカテゴリ（候補の鍵ごと。変えていない候補は既定のまま） */
-export interface EventChoice {
-  on: boolean
-  categories: EventCategory[]
-}
 
 export interface EventCandidate {
   /** 二重登録を防ぐ鍵（DB の dedupe_key） */
@@ -54,19 +43,11 @@ export interface EventCandidate {
 export const MAX_EVENT_SUGGESTIONS = 8
 /** 下書き画面に出す候補の最大件数 */
 export const MAX_EVENT_CANDIDATES = 30
-/** dedupe_key の最大長（DB の check 制約と同じ） */
-const KEY_MAX = 200
-
-const clipKey = (key: string) => key.slice(0, KEY_MAX)
-
-/** ひとことの鍵 */
-export const memoEventKey = (memoId: string) => clipKey(`memo:${memoId}`)
-/** 予定の鍵（何日にもまたがる予定は日ごとに同じ id で届くので、日付を含める） */
-export const calendarEventKey = (eventId: string, date: string) => clipKey(`gcal:${eventId}@${date}`)
+// ひとこと・予定の鍵（memo: / gcal:）は lib/event-draft-state.ts
 /** 本文から見つけた候補の鍵（同じ日・同じ題名なら同じ鍵。保存のやり直しや同じ日の追記で二重にしない） */
-export const textEventKey = (date: string, title: string) => clipKey(`text:${date}:${normalizeForMatch(title)}`)
+export const textEventKey = (date: string, title: string) => clipEventKey(`text:${date}:${normalizeForMatch(title)}`)
 /** 手で追加したできごとの鍵 */
-export const manualEventKey = (uuid: string) => clipKey(`manual:${uuid}`)
+export const manualEventKey = (uuid: string) => clipEventKey(`manual:${uuid}`)
 
 /** 本人の入力（チェックインの 4 つの欄） */
 export interface NotesInput {
@@ -84,23 +65,6 @@ export function notesText(input: NotesInput): string {
 /** 候補を見つける材料の同一性（4 つの欄が変わらなければ、AI に聞き直さない） */
 export function eventInputKey(input: NotesInput): string {
   return JSON.stringify([input.events, input.challenges, input.gratitude, input.freeform].map((s) => (s ?? '').trim()))
-}
-
-/** 「9:30」「09:30」を HH:MM にそろえる。時刻でなければ（「終日」など）null */
-function hhmm(value: string | undefined): string | null {
-  const m = value?.match(/^(\d{1,2}):(\d{2})$/)
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null
-  return `${m[1].padStart(2, '0')}:${m[2]}`
-}
-
-/** PickList の項目（ひとこと・予定）から、記録しておく形を作る。meta が時刻でなければ（「終日」など）時刻なし */
-export function pickedEventOf(
-  item: { id: string; label: string; meta?: string },
-  source: 'memo' | 'calendar',
-  date: string
-): PickedEvent {
-  const key = source === 'memo' ? memoEventKey(item.id) : calendarEventKey(item.id, date)
-  return { key, title: item.label.trim(), time: hhmm(item.meta), source }
 }
 
 /**
@@ -122,8 +86,11 @@ export function suggestionsFromLines(eventsText: string): EventSuggestion[] {
 
 export interface VerifiedSuggestions {
   items: EventSuggestion[]
-  /** 本人の入力と照合できずに捨てた数（言い換え・作り話・長すぎるもの）。評価で「AI が言い換えた割合」を測るのに使う */
-  dropped: number
+  /**
+   * 捨てた候補の題名（AI が返した形のまま。本人の入力と照合できないもの＝言い換え・作り話と、長すぎるもの・形の崩れたもの）。
+   * 評価で「AI が言い換えた割合」を測るのに使う
+   */
+  dropped: string[]
 }
 
 /**
@@ -133,7 +100,7 @@ export interface VerifiedSuggestions {
  */
 export function verifySuggestions(notes: string, raw: unknown): VerifiedSuggestions {
   const items: EventSuggestion[] = []
-  let dropped = 0
+  const dropped: string[] = []
   if (!Array.isArray(raw)) return { items, dropped }
   for (const r of raw) {
     if (items.length >= MAX_EVENT_SUGGESTIONS) break
@@ -142,7 +109,7 @@ export function verifySuggestions(notes: string, raw: unknown): VerifiedSuggesti
     const span = verbatimSpan(notes, proposed)
     const title = span !== null ? cleanEventTitle(span) : isVerbatimIn(notes, proposed) ? proposed : ''
     if (!title || title.length > SUGGESTED_TITLE_MAX) {
-      dropped++
+      dropped.push(typeof item.title === 'string' ? item.title : '（形の崩れた候補）')
       continue
     }
     if (items.some((s) => sameEvent(s.title, title))) continue
@@ -151,20 +118,8 @@ export function verifySuggestions(notes: string, raw: unknown): VerifiedSuggesti
   return { items, dropped }
 }
 
-/** 本人の入力から見つけた候補（下書き画面で 1 回だけ作り、入力の鍵と一緒にストアに残す） */
-export interface EventSuggestionsCache {
-  /** eventInputKey。いまの入力と違えば使わない */
-  key: string
-  source: 'ai' | 'line'
-  items: EventSuggestion[]
-}
-
 /** チェックインのストアのうち、できごとの候補に使う部分 */
-export interface EventDraftState extends NotesInput {
-  pickedEvents: PickedEvent[]
-  eventSuggestions: EventSuggestionsCache | null
-  eventChoices: Record<string, EventChoice>
-}
+export interface EventDraftState extends NotesInput, EventDraftFields {}
 
 /** ストアの値と、その日に登録済みの題名から、下書き画面に出す候補を作る（入力が変わった後の古い候補は使わない） */
 export function candidatesFromState(state: EventDraftState, date: string, existingTitles: string[]): EventCandidate[] {
@@ -178,45 +133,6 @@ export function candidatesFromState(state: EventDraftState, date: string, existi
     existingTitles,
     choices: state.eventChoices,
   })
-}
-
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-
-/**
- * 端末に残っていた値を読み戻す（形の崩れた値で下書き画面が落ちて、日記を保存できなくなることを防ぐ）。
- * 崩れた項目だけを捨て、読めるものは残す
- */
-export function restoreEventState(saved: {
-  pickedEvents?: unknown
-  eventSuggestions?: unknown
-  eventChoices?: unknown
-}): Pick<EventDraftState, 'pickedEvents' | 'eventSuggestions' | 'eventChoices'> {
-  const pickedEvents = (Array.isArray(saved.pickedEvents) ? saved.pickedEvents : []).filter(
-    (p): p is PickedEvent =>
-      isRecord(p) &&
-      typeof p.key === 'string' &&
-      typeof p.title === 'string' &&
-      (p.time === null || typeof p.time === 'string') &&
-      (p.source === 'memo' || p.source === 'calendar')
-  )
-  const s = saved.eventSuggestions
-  const eventSuggestions: EventSuggestionsCache | null =
-    isRecord(s) && typeof s.key === 'string' && (s.source === 'ai' || s.source === 'line') && Array.isArray(s.items)
-      ? {
-          key: s.key,
-          source: s.source,
-          items: s.items
-            .filter((i): i is { title: string; categories?: unknown } => isRecord(i) && typeof i.title === 'string')
-            .map((i) => ({ title: i.title, categories: normalizeCategories(i.categories) })),
-        }
-      : null
-  const eventChoices: Record<string, EventChoice> = {}
-  if (isRecord(saved.eventChoices)) {
-    for (const [key, c] of Object.entries(saved.eventChoices)) {
-      if (isRecord(c) && typeof c.on === 'boolean') eventChoices[key] = { on: c.on, categories: normalizeCategories(c.categories) }
-    }
-  }
-  return { pickedEvents, eventSuggestions, eventChoices }
 }
 
 export interface BuildCandidatesInput {
@@ -322,7 +238,7 @@ export function toEventRows(date: string, candidates: EventCandidate[]): DayEven
       title: c.title,
       categories: normalizeCategories(c.categories),
       source: c.source,
-      dedupe_key: clipKey(c.key),
+      dedupe_key: clipEventKey(c.key),
       ord: i,
     }))
 }

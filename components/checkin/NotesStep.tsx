@@ -10,7 +10,7 @@ import { hapticTap } from '@/lib/haptics'
 import { jstTimeHM, todayJST } from '@/lib/jst'
 import { prefetchReflection } from '@/lib/reflection-prefetch'
 import { appendLinesWithin } from '@/lib/memo-insert'
-import { pickedEventOf } from '@/lib/event-candidates'
+import { pickedEventOf } from '@/lib/event-draft-state'
 import { ChevronDownIcon } from '@/components/ui/icons'
 
 // チェックイン2画面目: テキスト4欄を1画面に集約。
