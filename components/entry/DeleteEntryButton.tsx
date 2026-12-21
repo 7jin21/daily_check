@@ -6,21 +6,26 @@ import { getSupabaseClient } from '@/lib/supabase'
 
 // 日記エントリーの削除（RLS により自分の行しか消せない）。
 // Notion に同期済みのページはこのアプリからは消さない（明示的にユーザーへ伝える）。
+// その日のできごとは日記とは別に残る（できごとの一覧から消せる）ので、そのことも伝える。
 
 interface Props {
   entryId: string
   notionSynced: boolean
+  /** その日のできごとの数（日記を消しても残る） */
+  eventCount?: number
 }
 
-export default function DeleteEntryButton({ entryId, notionSynced }: Props) {
+export default function DeleteEntryButton({ entryId, notionSynced, eventCount = 0 }: Props) {
   const router = useRouter()
   const [isDeleting, setIsDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const handleDelete = async () => {
-    const message = notionSynced
-      ? 'この日記を削除しますか？この操作は取り消せません。\n（Notion に同期済みのページは残ります。必要なら Notion 側で削除してください）'
-      : 'この日記を削除しますか？この操作は取り消せません。'
+    const notes = [
+      notionSynced ? '（Notion に同期済みのページは残ります。必要なら Notion 側で削除してください）' : null,
+      eventCount > 0 ? `（この日のできごと ${eventCount} 件は残ります。消すときは、できごとの一覧から削除してください）` : null,
+    ].filter(Boolean)
+    const message = ['この日記を削除しますか？この操作は取り消せません。', ...notes].join('\n')
     if (!window.confirm(message)) return
 
     setIsDeleting(true)

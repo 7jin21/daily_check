@@ -143,6 +143,109 @@
   padding: 12px 0 calc(16px + env(safe-area-inset-bottom));
 }
 
+/* ───────── できごとの候補（保存ボタンの上の 1 行。開くと 1 件ずつ選べる） ───────── */
+/* 操作の文字はチェックインの選ぶリストと同じゴシック（明朝の数字は小さく沈んで「3 件」「09:30」が読みにくい） */
+.dv-ev,
+.dv-ev-searching,
+.dv-saved-events {
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+}
+.dv-ev {
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  padding: 2px 6px 2px 12px;
+}
+.dv-ev-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dv-ev-master {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 10px;
+  text-align: left;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--foreground);
+}
+.dv-ev-master[aria-checked='false'] {
+  font-weight: 500;
+  color: var(--muted);
+}
+.dv-ev-master small {
+  margin-left: 4px;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.dv-ev-master .pick-check[data-on='true'] {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.dv-ev-open {
+  flex: none;
+  gap: 2px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.dv-ev-open svg,
+.dv-ev-cats svg {
+  flex: none;
+  transition: transform 0.2s ease;
+}
+.dv-ev-open[aria-expanded='true'] svg,
+.dv-ev-cats[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.dv-ev-list {
+  margin-right: 6px;
+  padding: 4px 0 6px;
+  border-top: 1px solid var(--border);
+}
+.dv-ev-list[data-off='true'] {
+  opacity: 0.5;
+}
+.dv-ev-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dv-ev-row .pick-item {
+  flex: 1;
+  min-width: 0;
+}
+.dv-ev-cats {
+  flex: none;
+  max-width: 42%;
+  gap: 2px;
+  padding: 0 4px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.dv-ev-cats span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dv-ev-cats:disabled {
+  opacity: 0.4;
+}
+.dv-ev-chips {
+  padding: 2px 0 10px 34px;
+}
+.dv-ev-searching {
+  margin: 0 4px 8px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
 /* ───────── 下書きの編集 ───────── */
 .dv-page {
   min-height: 100dvh;
@@ -343,6 +446,27 @@
   gap: 6px;
   text-decoration: none;
 }
+/* 保存のあと: できごとを一覧に残せたか（日記の保存とは別に送るので、結果をここで知らせる） */
+.dv-saved-events {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: 6px;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--muted);
+}
+.dv-saved-events[data-status='failed'] {
+  color: var(--danger);
+}
+.dv-saved-events a,
+.dv-saved-events button {
+  padding: 0 6px;
+  font-weight: 700;
+  color: var(--primary);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .dv-ink span {
@@ -358,5 +482,9 @@
   .dv-saved-actions {
     animation: none;
     opacity: 1;
+  }
+  .dv-ev-open svg,
+  .dv-ev-cats svg {
+    transition: none;
   }
 }

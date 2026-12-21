@@ -25,6 +25,26 @@ interface ServerSettings {
   timezone: string
 }
 
+// 持ち出せるデータ。format は /api/export が受け付ける値
+const EXPORTS = [
+  {
+    key: 'entries',
+    label: '日記',
+    formats: [
+      { format: 'json', name: 'JSON' },
+      { format: 'csv', name: 'CSV' },
+    ],
+  },
+  {
+    key: 'events',
+    label: 'できごと',
+    formats: [
+      { format: 'events-json', name: 'JSON' },
+      { format: 'events-csv', name: 'CSV' },
+    ],
+  },
+] as const
+
 export default function SettingsPage() {
   const router = useRouter()
   const { settings, updateSettings } = useSettingsStore()
@@ -329,17 +349,31 @@ export default function SettingsPage() {
       <div className="card">
         <h2 className="font-mincho font-semibold tracking-wide text-[var(--foreground)] mb-1">データ</h2>
         <p className="text-xs text-[var(--muted)] mb-4">
-          日記データはあなたのものです。いつでも持ち出せます
+          日記もできごとも、あなたのものです。いつでも持ち出せます
         </p>
-        <div className="flex gap-3">
-          <a href="/api/export?format=json" download className="btn btn-secondary flex-1">
-            <DownloadIcon size={18} />
-            JSON で保存
-          </a>
-          <a href="/api/export?format=csv" download className="btn btn-secondary flex-1">
-            <DownloadIcon size={18} />
-            CSV で保存
-          </a>
+        <div className="space-y-4">
+          {EXPORTS.map((group) => (
+            <div key={group.label} role="group" aria-labelledby={`export-${group.key}`}>
+              <p id={`export-${group.key}`} className="block text-sm font-medium text-[var(--muted)] mb-1">
+                {group.label}
+              </p>
+              <div className="flex gap-3">
+                {/* 見出し（日記・できごと）と保存のアイコンで用途が分かるので、ボタンは形式だけ（「◯◯ で保存」だと狭い画面で語の途中で折り返す） */}
+                {group.formats.map((f) => (
+                  <a
+                    key={f.format}
+                    href={`/api/export?format=${f.format}`}
+                    download
+                    aria-label={`${group.label}を ${f.name} で保存`}
+                    className="btn btn-secondary flex-1"
+                  >
+                    <DownloadIcon size={18} className="shrink-0" />
+                    {f.name}
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
         <p className="mt-3 text-xs text-[var(--muted-2)]">
           個別の日記の削除は、各日記のページ下部から行えます

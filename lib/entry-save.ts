@@ -11,7 +11,7 @@ import { isNetworkFailure, NetworkError } from '@/lib/network-error'
  * getUser は通信に失敗しても user: null を返すので、エラーの中身を見て未ログインと区別する
  * （区別しないと、電波が弱いだけでログイン画面へ飛ばしてしまう）
  */
-async function currentUserId(): Promise<string> {
+export async function currentUserId(): Promise<string> {
   const supabase = getSupabaseClient()
   const {
     data: { user },
@@ -23,7 +23,7 @@ async function currentUserId(): Promise<string> {
 }
 
 /** Supabase が返したエラーを例外にする（通信の失敗は NetworkError にして、画面が言い分けられるようにする） */
-function toError(error: { message: string }): Error {
+export function toError(error: { message: string }): Error {
   return isNetworkFailure(error) ? new NetworkError(error.message) : new Error(error.message)
 }
 

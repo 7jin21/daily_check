@@ -5,7 +5,11 @@ import MonthCalendar from '@/components/entries/MonthCalendar'
 import { formatJSTDate, todayJST } from '@/lib/jst'
 import { energyLabel, moodLabel } from '@/lib/constants'
 import { EnergyGlyph, MoodGlyph } from '@/components/ui/StateGlyphs'
-import { ArrowLeftIcon, ArrowRightIcon, ChevronRightIcon, MirrorMark, PlusIcon, SearchIcon } from '@/components/ui/icons'
+import { ArrowLeftIcon, ArrowRightIcon, ChevronRightIcon, MirrorMark, SearchIcon } from '@/components/ui/icons'
+import { EntriesHeader, ViewToggle } from '@/components/entries/EntriesChrome'
+import EventsView from '@/components/events/EventsView'
+import { parseEventsParams } from '@/lib/events-query'
+import { sanitizeSearchQuery, SEARCH_QUERY_MAX } from '@/lib/search-query'
 
 interface Entry {
   id: string
@@ -17,7 +21,17 @@ interface Entry {
 }
 
 interface Props {
-  searchParams: Promise<{ q?: string; page?: string; view?: string; month?: string; tag?: string }>
+  searchParams: Promise<{
+    q?: string
+    page?: string
+    view?: string
+    month?: string
+    tag?: string
+    // できごと（view=events）の絞り込み
+    cat?: string
+    star?: string
+    to?: string
+  }>
 }
 
 /** "YYYY-MM" を delta ヶ月分ずらす */
@@ -29,44 +43,6 @@ function shiftMonth(monthStr: string, delta: number): string {
 
 const PAGE_SIZE = 60
 
-// PostgREST の or() はカンマ・括弧が構文になるため取り除き、
-// ilike のワイルドカードもエスケープする
-function sanitizeQuery(raw: string): string {
-  return raw.replace(/[,()]/g, ' ').replace(/[%_\\]/g, '\\$&').trim().slice(0, 50)
-}
-
-function ViewToggle({ view }: { view: 'list' | 'calendar' }) {
-  const item = (active: boolean) =>
-    `px-5 py-2 rounded-full text-sm font-bold font-ui transition-colors ${
-      active ? 'bg-[var(--btn-bg)] text-[var(--btn-fg)]' : 'text-[var(--muted)]'
-    }`
-  return (
-    <nav className="flex gap-1 p-1 mb-6 rounded-full bg-[var(--surface-secondary)] border border-[var(--border)] w-fit" aria-label="表示の切り替え">
-      <Link href="/entries" className={item(view === 'list')} aria-current={view === 'list' ? 'page' : undefined}>
-        リスト
-      </Link>
-      <Link href="/entries?view=calendar" className={item(view === 'calendar')} aria-current={view === 'calendar' ? 'page' : undefined}>
-        カレンダー
-      </Link>
-    </nav>
-  )
-}
-
-/** 見出しの帯（一覧・カレンダー共通） */
-function EntriesHeader() {
-  return (
-    <div className="section-head mb-5" style={{ borderBottomColor: 'var(--divider-strong)' }}>
-      <div className="flex items-baseline gap-4">
-        <div className="eyebrow">All entries</div>
-        <h1 className="text-2xl font-bold text-[var(--foreground)]">日記一覧</h1>
-      </div>
-      <Link href="/checkin" className="icon-btn" style={{ background: 'var(--btn-bg)', color: 'var(--btn-fg)', borderColor: 'transparent' }} aria-label="今日の記録をする">
-        <PlusIcon size={20} />
-      </Link>
-    </div>
-  )
-}
-
 export default async function EntriesPage({ searchParams }: Props) {
   const supabase = await createServerSupabaseClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -74,8 +50,14 @@ export default async function EntriesPage({ searchParams }: Props) {
   if (!user) redirect('/login')
 
   const params = await searchParams
-  const view = params.view === 'calendar' ? 'calendar' : 'list'
   const today = todayJST()
+
+  // できごとの一覧（データの取得と画面は components/events にまとめてある）
+  if (params.view === 'events') {
+    return <EventsView supabase={supabase} userId={user.id} params={parseEventsParams(params)} today={today} />
+  }
+
+  const view = params.view === 'calendar' ? 'calendar' : 'list'
   const currentMonth = today.slice(0, 7)
 
   if (view === 'calendar') {
@@ -114,8 +96,8 @@ export default async function EntriesPage({ searchParams }: Props) {
     )
   }
 
-  const rawQuery = (params.q ?? '').trim().slice(0, 50)
-  const q = sanitizeQuery(rawQuery)
+  const rawQuery = (params.q ?? '').trim().slice(0, SEARCH_QUERY_MAX)
+  const q = sanitizeSearchQuery(rawQuery)
   // タグで絞り込む（同じテーマの記録を時系列でたどる）
   // 配列リテラルの区切り文字は取り除く（PostgREST の cs フィルタを壊さないように）
   const tag = (params.tag ?? '').replace(/[{},"\\]/g, '').trim().slice(0, 30)

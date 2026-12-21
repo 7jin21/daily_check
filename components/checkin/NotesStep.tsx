@@ -10,6 +10,7 @@ import { hapticTap } from '@/lib/haptics'
 import { jstTimeHM, todayJST } from '@/lib/jst'
 import { prefetchReflection } from '@/lib/reflection-prefetch'
 import { appendLinesWithin } from '@/lib/memo-insert'
+import { pickedEventOf } from '@/lib/event-draft-state'
 import { ChevronDownIcon } from '@/components/ui/icons'
 
 // チェックイン2画面目: テキスト4欄を1画面に集約。
@@ -45,7 +46,9 @@ export default function NotesStep() {
     challenges,
     gratitude,
     freeform,
+    checkinDate,
     targetDate,
+    addPickedEvents,
     setEvents,
     setChallenges,
     setGratitude,
@@ -110,6 +113,16 @@ export default function NotesStep() {
     return added
   }
 
+  /**
+   * 入れた項目を、できごとの候補の材料としても覚えておく（時刻と、二重登録を防ぐ鍵のため）。
+   * 入らなかった項目や、あとで本文から消された行は、候補を作るとき（下書き画面）に本文と照合して除く
+   */
+  const insertFrom = (source: 'memo' | 'calendar') => (picked: PickItem[]): number => {
+    const added = insertLines(picked)
+    if (added) addPickedEvents(picked.map((p) => pickedEventOf(p, source, checkinDate ?? today)))
+    return added
+  }
+
   const calendarItems: PickItem[] = calendarEvents.map((e) => ({
     id: e.id,
     label: e.title,
@@ -137,14 +150,14 @@ export default function NotesStep() {
               items={memos.map((m) => ({ id: m.id, label: m.text, meta: m.time }))}
               maxChars={MAX_CHARS}
               skippedNote="入らなかったメモは消えずに残ります。"
-              onInsert={insertLines}
+              onInsert={insertFrom('memo')}
             />
             <PickList
               key={`cal-${calendarItems.length}`}
               title="今日の予定"
               items={calendarItems}
               maxChars={MAX_CHARS}
-              onInsert={insertLines}
+              onInsert={insertFrom('calendar')}
             />
           </div>
         )}

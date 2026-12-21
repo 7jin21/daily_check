@@ -10,6 +10,8 @@ import { APP_TIME_ZONE, formatJSTDate, todayJST } from '@/lib/jst'
 import { ENERGY, energyLabel, moodLabel } from '@/lib/constants'
 import { EnergyGlyph, MoodGlyph } from '@/components/ui/StateGlyphs'
 import { CheckIcon, ChevronLeftIcon } from '@/components/ui/icons'
+import DayEvents from '@/components/events/DayEvents'
+import { DAY_EVENT_COLUMNS, isMissingTableError, type DayEvent } from '@/lib/events-query'
 
 interface Props {
   params: Promise<{ date: string }>
@@ -31,16 +33,28 @@ export default async function EntryDetailPage({ params, searchParams }: Props) {
 
   if (!user) redirect('/login')
 
-  const { data: entry, error } = await supabase
-    .from('diary_entries')
-    .select('*')
-    .eq('user_id', user.id)
-    .eq('entry_date', date)
-    .single()
+  // 日記と、その日のできごとを一緒に取る（できごとは日記とは別の表。日付でつながる）
+  const [{ data: entry, error }, eventsRes] = await Promise.all([
+    supabase.from('diary_entries').select('*').eq('user_id', user.id).eq('entry_date', date).single(),
+    supabase
+      .from('day_events')
+      .select(DAY_EVENT_COLUMNS)
+      .eq('user_id', user.id)
+      .eq('event_date', date)
+      .order('event_time', { ascending: true, nullsFirst: false })
+      .order('created_at', { ascending: true })
+      .order('ord', { ascending: true }),
+  ])
 
   if (error || !entry) {
     notFound()
   }
+
+  // できごとが読めないとき（テーブルがまだ無い・通信の失敗）は、目次を出さない（日記の表示は止めない）
+  if (eventsRes.error && !isMissingTableError(eventsRes.error)) {
+    console.error('Failed to fetch day events:', eventsRes.error)
+  }
+  const dayEvents = eventsRes.error ? null : ((eventsRes.data ?? []) as unknown as DayEvent[])
 
   // || を使う: edited_draft が空文字のときも ai_draft にフォールバックさせる
   const displayContent: string = entry.edited_draft || entry.ai_draft || ''
@@ -106,6 +120,9 @@ export default async function EntryDetailPage({ params, searchParams }: Props) {
         </div>
       )}
 
+      {/* その日のできごと（小さな目次。ここから追加・編集できる） */}
+      {dayEvents && <DayEvents date={date} events={dayEvents} />}
+
       {/* 日記本文（編集可能。気分だけの記録なら、ここから言葉を書き足せる） */}
       <EditableContent
         entryId={entry.id as string}
@@ -123,7 +140,8 @@ export default async function EntryDetailPage({ params, searchParams }: Props) {
       <div className="space-y-4">
         {entry.events && (
           <div className="card">
-            <h3 className="eyebrow mb-2">今日の出来事</h3>
+            {/* 夜の記録の入力欄と同じ名前（下の「できごと」の一覧と区別する） */}
+            <h3 className="eyebrow mb-2">今日あったこと</h3>
             <p className="font-mincho text-base text-[var(--foreground)] whitespace-pre-wrap leading-loose prose-ja">{entry.events}</p>
           </div>
         )}
@@ -185,7 +203,7 @@ export default async function EntryDetailPage({ params, searchParams }: Props) {
       )}
 
       {/* 削除（データの所有権はユーザーにある） */}
-      <DeleteEntryButton entryId={entry.id as string} notionSynced={!!entry.notion_page_id} />
+      <DeleteEntryButton entryId={entry.id as string} notionSynced={!!entry.notion_page_id} eventCount={dayEvents?.length ?? 0} />
     </div>
   )
 }

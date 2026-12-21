@@ -5,7 +5,14 @@ import Link from 'next/link'
 import Wbr from '@/components/ui/Wbr'
 import { BellIcon } from '@/components/ui/icons'
 import { formatJSTDate } from '@/lib/jst'
+import { eventsHref } from '@/lib/events-query'
 import './draft.css'
+
+/** 日記と一緒に一覧へ送ったできごと（日記の保存とは別に送るので、日記は保存できていても失敗することがある） */
+export interface EventsSaveState {
+  status: 'saving' | 'saved' | 'failed'
+  count: number
+}
 
 interface Props {
   entryDate: string
@@ -13,6 +20,9 @@ interface Props {
   merged: boolean // 同じ日の日記に追記した（前の言葉は残っている）
   isToday: boolean
   showReminderNudge: boolean
+  /** できごとを送っていないときは null（候補がない・本人が外した） */
+  events?: EventsSaveState | null
+  onRetryEvents?: () => void
 }
 
 type Tone = 'low' | 'mid' | 'high'
@@ -30,7 +40,7 @@ function wordsFor(tone: Tone, merged: boolean, isToday: boolean): { title: strin
 // （以前は紙吹雪と「保存しました！」で、気分がとても悪い日にも同じように祝っていた）
 // しんどい日は、ゆっくり落ちて波紋も少なく、ことばも労いに変える。
 // ホームへ戻ると、その日の丸に色が落ちる（lib/save-echo.ts）。
-export default function SavedView({ entryDate, mood, merged, isToday, showReminderNudge }: Props) {
+export default function SavedView({ entryDate, mood, merged, isToday, showReminderNudge, events = null, onRetryEvents }: Props) {
   const titleRef = useRef<HTMLHeadingElement>(null)
   const tone: Tone = mood === null ? 'mid' : mood <= 2 ? 'low' : mood >= 4 ? 'high' : 'mid'
   const { title, sub } = wordsFor(tone, merged, isToday)
@@ -67,6 +77,27 @@ export default function SavedView({ entryDate, mood, merged, isToday, showRemind
       </div>
 
       <div className="dv-saved-actions">
+        {events && (
+          <p className="dv-saved-events" role="status" data-status={events.status}>
+            {events.status === 'saving' && <span>できごと {events.count} 件を一覧に残しています…</span>}
+            {events.status === 'saved' && (
+              <>
+                <span>できごと {events.count} 件を一覧に残しました</span>
+                <Link href={eventsHref({ to: entryDate })}>一覧で見る ›</Link>
+              </>
+            )}
+            {events.status === 'failed' && (
+              <>
+                <span>できごとは残せませんでした（日記は保存済み）</span>
+                {onRetryEvents && (
+                  <button type="button" onClick={onRetryEvents}>
+                    もう一度
+                  </button>
+                )}
+              </>
+            )}
+          </p>
+        )}
         <Link href={`/entries/${entryDate}`} className="btn btn-primary btn-block">
           日記を読む
         </Link>

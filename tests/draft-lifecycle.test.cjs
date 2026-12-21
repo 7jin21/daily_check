@@ -6,7 +6,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve))
 const quiet = { warn() {}, error() {}, log() {} }
 const frame = (value) => new TextEncoder().encode(`${JSON.stringify(value)}\n`)
 
-function harness({ question, fetchDraft, restored, saveEntry } = {}) {
+function harness({ question, fetchDraft, restored, saveEntry, eventTitles, suggestEvents, saveEvents } = {}) {
   let persistence
   const { useCheckinStore: store } = loadTs('stores/checkin.ts', {
     zustand: {
@@ -30,8 +30,8 @@ function harness({ question, fetchDraft, restored, saveEntry } = {}) {
   if (restored) store.setState(persistence.merge(restored, store.getState()))
   let states = [], refs = [], effects = [], cleanups = []
   let stateIndex = 0, refIndex = 0, generationRequests = 0, questionRequests = 0
-  const saves = [], apiCalls = [], navigations = []
-  let memoClears = 0
+  const saves = [], apiCalls = [], navigations = [], eventSaves = []
+  let memoClears = 0, suggestionRequests = 0
   const react = {
     useState(initial) {
       const i = stateIndex++
@@ -71,6 +71,21 @@ function harness({ question, fetchDraft, restored, saveEntry } = {}) {
       requestReflection: async () => { questionRequests++; return question ? question() : { skip: true } },
     },
     '@/lib/save-echo': { markSaveEcho() {} },
+    // できごと: その日に登録済みの題名・本人の入力から見つけた候補・一覧への保存
+    '@/lib/day-events': {
+      fetchDayEventTitles: async (date) => (eventTitles ? eventTitles(date) : []),
+      saveCandidateEvents: async (rows) => {
+        eventSaves.push(rows)
+        if (saveEvents) return saveEvents(rows)
+      },
+    },
+    '@/lib/event-suggest': {
+      requestEventSuggestions: async (input) => {
+        suggestionRequests++
+        return suggestEvents ? suggestEvents(input) : { source: 'line', items: [] }
+      },
+    },
+    '@/components/draft/EventCandidates': (props) => ({ type: 'EventCandidates', props }),
     '@/lib/notion-client': { syncNotion: async (body) => { apiCalls.push({ path: '/api/notion-sync', body }) } },
     '@/lib/api-client': {
       apiPost: async (path, body, options) => {
@@ -98,8 +113,9 @@ function harness({ question, fetchDraft, restored, saveEntry } = {}) {
   const unmount = () => { cleanups.forEach((cleanup) => cleanup()); cleanups = [] }
   const remount = () => { states = []; refs = []; mount() }
   return {
-    store, render, mount, unmount, remount, saves, apiCalls, navigations,
+    store, render, mount, unmount, remount, saves, apiCalls, navigations, eventSaves,
     memoClears: () => memoClears,
+    suggestionRequests: () => suggestionRequests,
     strictReplay() { unmount(); cleanups = effects.map((effect) => effect()).filter((f) => typeof f === 'function') },
     persisted: () => persistence.partialize(store.getState()),
     generationRequests: () => generationRequests,
@@ -275,6 +291,8 @@ for (const change of ['reset', 'input', 'targetDate', 'editedDraft']) {
     const pending = deferred()
     const h = harness({ restored: readyDraft(), saveEntry: () => pending.promise })
     h.mount()
+    // 開いたときの読み込み（その日のできごと・候補）を済ませ、比べるのは保存の完了がしたことだけにする
+    await tick()
     const saving = button(h.render(), '保存する').props.onClick()
     if (change === 'reset') {
       // 値が同じ新しい入力でも、resetVersionが異なるので古い保存は消せない。
@@ -394,4 +412,253 @@ test('recovering an incomplete draft does not relabel later handwritten addition
   assert.equal(h.store.getState().editedDraft, 'AIの途中の本文。本人が追記した言葉。')
   assert.equal(h.store.getState().aiText.includes('本人が追記した言葉'), false)
   h.unmount()
+})
+
+// ───────── できごと（保存と一緒に一覧へ残す候補） ─────────
+
+const dayInput = () => ({
+  ...readyDraft(),
+  events: '・09:30 朝会\nAさんとランチした',
+  pickedEvents: [{ key: 'gcal:ev1@day', title: '朝会', time: '09:30', source: 'calendar' }],
+})
+const aiSuggestions = () => ({
+  source: 'ai',
+  items: [
+    { title: '朝会', categories: ['work'] },
+    { title: 'Aさんとランチ', categories: ['people', 'food'] },
+  ],
+})
+const panelOf = (tree) => nodes(tree).find((n) => n.type === 'EventCandidates')
+// 読み込んだモジュールは別の実行環境（vm）で動くので、作られた配列・オブジェクトは JSON にしてから比べる
+const plain = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
+
+test('events: candidates are prepared alongside the draft and sent only after the diary is saved', async () => {
+  const diary = deferred()
+  const sent = deferred()
+  const h = harness({ restored: dayInput(), suggestEvents: aiSuggestions, saveEntry: () => diary.promise, saveEvents: () => sent.promise })
+  h.mount()
+  await tick()
+  const date = h.store.getState().checkinDate
+  const panel = panelOf(h.render())
+  // 選んで入れた予定と AI の候補が重なれば 1 件（時刻は予定、カテゴリは AI）。時刻のあるものが先
+  assert.deepEqual(plain(panel.props.candidates.map((c) => [c.title, c.time, c.source, c.categories, c.on])), [
+    ['朝会', '09:30', 'calendar', ['work'], true],
+    ['Aさんとランチ', null, 'ai', ['people', 'food'], true],
+  ])
+  panel.props.onCategoriesChange(panel.props.candidates[1], ['people'])
+
+  const saving = button(h.render(), '保存する').props.onClick()
+  // 保存を待つ間に選び直しても、送るのは押した時点の候補
+  panelOf(h.render()).props.onToggle(panelOf(h.render()).props.candidates[0])
+  await tick()
+  assert.equal(h.eventSaves.length, 0, '日記の保存が終わるまで、できごとは送らない')
+  diary.resolve(saveResult())
+  await saving
+  assert.deepEqual(plain(h.eventSaves[0].map((r) => [r.event_date, r.title, r.event_time, r.source, r.categories, r.dedupe_key, r.ord])),
+    [
+      [date, '朝会', '09:30', 'calendar', ['work'], 'gcal:ev1@day', 0],
+      [date, 'Aさんとランチ', null, 'ai', ['people'], `text:${date}:aさんとランチ`, 1],
+    ]
+  )
+  // 保存のあとの画面はすぐ出し、できごとの結果はあとから出す
+  assert.match(JSON.stringify(h.render()), /保存しました/)
+  assert.deepEqual(plain(h.render().props.events), { status: 'saving', count: 2 })
+  sent.resolve()
+  await tick()
+  assert.deepEqual(plain(h.render().props.events), { status: 'saved', count: 2 })
+  // 次の記録には持ち越さない
+  assert.deepEqual(plain(h.store.getState().pickedEvents), [])
+  assert.equal(h.store.getState().eventSuggestions, null)
+  assert.deepEqual(plain(h.store.getState().eventChoices), {})
+  h.unmount()
+})
+
+test('events: a failed send keeps the saved diary, says so, and retry sends the same rows', async () => {
+  let attempts = 0
+  const h = harness({
+    restored: dayInput(),
+    suggestEvents: aiSuggestions,
+    saveEvents: () => {
+      attempts++
+      if (attempts === 1) throw new TypeError('Failed to fetch')
+    },
+  })
+  h.mount()
+  await tick()
+  await button(h.render(), '保存する').props.onClick()
+  await tick()
+  const view = h.render()
+  assert.match(JSON.stringify(view), /保存しました/)
+  assert.deepEqual(plain(view.props.events), { status: 'failed', count: 2 })
+  view.props.onRetryEvents()
+  assert.deepEqual(plain(h.render().props.events), { status: 'saving', count: 2 })
+  await tick()
+  assert.deepEqual(plain(h.render().props.events), { status: 'saved', count: 2 })
+  assert.equal(h.eventSaves.length, 2)
+  assert.deepEqual(plain(h.eventSaves[1]), plain(h.eventSaves[0]))
+  assert.equal(h.saves.length, 1, 'やり直すのは、できごとだけ（日記は保存し直さない）')
+  h.unmount()
+})
+
+test('events: they are still sent when a changed draft keeps the page from clearing', async () => {
+  const diary = deferred()
+  const h = harness({ restored: dayInput(), suggestEvents: aiSuggestions, saveEntry: () => diary.promise })
+  h.mount()
+  await tick()
+  const saving = button(h.render(), '保存する').props.onClick()
+  h.store.getState().setEditedDraft('別の画面から変更された本文')
+  diary.resolve(saveResult())
+  await saving
+  // 日記は保存済みなので、できごとも送る（同じ鍵なので、次に保存しても二重にならない）
+  assert.equal(h.eventSaves.length, 1)
+  assert.deepEqual(plain(h.eventSaves[0].map((r) => r.title)), ['朝会', 'Aさんとランチ'])
+  assert.doesNotMatch(JSON.stringify(h.render()), /保存しました/)
+  assert.equal(h.store.getState().pickedEvents.length, 1)
+  h.unmount()
+})
+
+test('events: a suggestion that arrives after saving, or for an older input, is not applied', async () => {
+  const late = deferred()
+  const h = harness({ restored: dayInput(), suggestEvents: () => late.promise })
+  h.mount()
+  await tick()
+  const panel = panelOf(h.render())
+  assert.equal(panel.props.searching, true)
+  // 候補を待たずに保存した: 送るのは、押した時点で見えていた候補（選んで入れた予定）だけ
+  assert.deepEqual(plain(panel.props.candidates.map((c) => c.title)), ['朝会'])
+  await button(h.render(), '保存する').props.onClick()
+  assert.deepEqual(plain(h.eventSaves[0].map((r) => r.title)), ['朝会'])
+  // 保存のあと（リセット後）に、たまたま同じ言葉で次の記録を書きはじめた
+  h.store.setState({ events: dayInput().events })
+  late.resolve(aiSuggestions())
+  await tick()
+  assert.equal(h.store.getState().eventSuggestions, null, 'リセットのあとの新しい記録に、古い候補を書き込まない')
+  h.unmount()
+
+  const pending = deferred()
+  const changed = harness({ restored: dayInput(), suggestEvents: () => pending.promise })
+  changed.mount()
+  await tick()
+  changed.store.getState().setEvents('別の出来事を入力')
+  pending.resolve(aiSuggestions())
+  await tick()
+  assert.equal(changed.store.getState().eventSuggestions, null, '入力が変わったら、古い入力の候補で上書きしない')
+  changed.unmount()
+})
+
+test('events: suggestions are kept with the input, so returning to the draft does not ask again', async () => {
+  const h = harness({ restored: dayInput(), suggestEvents: aiSuggestions })
+  h.mount()
+  await tick()
+  h.unmount()
+  h.remount()
+  await tick()
+  assert.equal(h.suggestionRequests(), 1)
+  assert.equal(panelOf(h.render()).props.candidates.length, 2)
+  h.unmount()
+  h.store.getState().setEvents('・09:30 朝会\nBさんと散歩')
+  h.remount()
+  await tick()
+  assert.equal(h.suggestionRequests(), 2, '入力が変わったら聞き直す')
+  h.unmount()
+})
+
+test('events: already listed ones are left out, and nothing is sent when switched off, before the table exists, or when the diary fails', async () => {
+  // その日にすでに一覧にあるできごとは候補に出さない。1 件を外せば、送るものはない
+  const listed = harness({ restored: dayInput(), suggestEvents: aiSuggestions, eventTitles: () => ['Aさんとランチした'] })
+  listed.mount()
+  await tick()
+  const panel = panelOf(listed.render())
+  assert.deepEqual(plain(panel.props.candidates.map((c) => c.title)), ['朝会'])
+  panel.props.onToggle(panel.props.candidates[0])
+  await button(listed.render(), '保存する').props.onClick()
+  assert.equal(listed.eventSaves.length, 0)
+  assert.equal(listed.render().props.events, null)
+  listed.unmount()
+
+  // 本人が「一覧にも残す」を外した
+  const off = harness({ restored: dayInput(), suggestEvents: aiSuggestions })
+  off.mount()
+  await tick()
+  panelOf(off.render()).props.onEnabledChange(false)
+  await button(off.render(), '保存する').props.onClick()
+  assert.equal(off.eventSaves.length, 0)
+  off.unmount()
+
+  // テーブルがまだ無い（マイグレーション前）: 欄を出さず、送らない
+  const missing = harness({ restored: dayInput(), suggestEvents: aiSuggestions, eventTitles: () => null })
+  missing.mount()
+  await tick()
+  assert.equal(panelOf(missing.render()), undefined)
+  await button(missing.render(), '保存する').props.onClick()
+  assert.equal(missing.eventSaves.length, 0)
+  assert.match(JSON.stringify(missing.render()), /保存しました/)
+  missing.unmount()
+
+  // 日記の保存に失敗した: できごとも送らない
+  const failed = harness({
+    restored: dayInput(),
+    suggestEvents: aiSuggestions,
+    saveEntry: () => {
+      throw new TypeError('Failed to fetch')
+    },
+  })
+  failed.mount()
+  await tick()
+  await button(failed.render(), '保存する').props.onClick()
+  assert.equal(failed.eventSaves.length, 0)
+  assert.doesNotMatch(JSON.stringify(failed.render()), /保存しました/)
+  failed.unmount()
+})
+
+test('events: broken values left on the device are dropped instead of breaking the draft page', async () => {
+  const h = harness({
+    restored: {
+      ...dayInput(),
+      pickedEvents: [{ key: 'gcal:ev1@day', title: '朝会', time: '09:30', source: 'calendar' }, { key: 1 }, 'x', null],
+      eventSuggestions: { key: 5, items: 'x' },
+      eventChoices: { a: { on: 'yes' }, 'gcal:ev1@day': { on: false, categories: ['work', 'zzz'] } },
+      eventsEnabled: 'yes',
+    },
+  })
+  const st = h.store.getState()
+  assert.deepEqual(plain(st.pickedEvents), [{ key: 'gcal:ev1@day', title: '朝会', time: '09:30', source: 'calendar' }])
+  assert.equal(st.eventSuggestions, null)
+  assert.deepEqual(plain(st.eventChoices), { 'gcal:ev1@day': { on: false, categories: ['work'] } })
+  assert.equal(st.eventsEnabled, true)
+  h.mount()
+  await tick()
+  assert.deepEqual(plain(panelOf(h.render()).props.candidates.map((c) => [c.title, c.on])), [['朝会', false]])
+  h.unmount()
+})
+
+test('events: the store remembers inserted items once per key (newest last, at most 50), keeps them across clearDraft, and resets them with the check-in', () => {
+  const h = harness()
+  const st = () => h.store.getState()
+  st().addPickedEvents([
+    { key: 'memo:1', title: '散歩', time: '07:10', source: 'memo' },
+    { key: 'gcal:a@day', title: '朝会', time: '09:30', source: 'calendar' },
+  ])
+  st().addPickedEvents([{ key: 'memo:1', title: '散歩した', time: '07:10', source: 'memo' }])
+  assert.deepEqual(plain(st().pickedEvents.map((p) => p.title)), ['朝会', '散歩した'])
+  for (let i = 0; i < 60; i++) st().addPickedEvents([{ key: `memo:x${i}`, title: `t${i}`, time: null, source: 'memo' }])
+  assert.equal(st().pickedEvents.length, 50)
+  assert.equal(st().pickedEvents[49].key, 'memo:x59')
+
+  st().setEventChoice('memo:x59', { on: false, categories: ['exercise'] })
+  st().setEventsEnabled(false)
+  const persisted = plain(h.persisted())
+  assert.equal(persisted.pickedEvents.length, 50)
+  assert.equal(persisted.eventsEnabled, false)
+  assert.deepEqual(persisted.eventChoices, { 'memo:x59': { on: false, categories: ['exercise'] } })
+
+  // 清書し直すとき（下書きだけ捨てる）は、入れた項目と選択を残す
+  st().clearDraft()
+  assert.equal(st().pickedEvents.length, 50)
+  assert.equal(st().eventsEnabled, false)
+  st().reset()
+  assert.deepEqual(plain(st().pickedEvents), [])
+  assert.deepEqual(plain(st().eventChoices), {})
+  assert.equal(st().eventSuggestions, null)
+  assert.equal(st().eventsEnabled, true)
 })

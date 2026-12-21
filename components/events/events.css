@@ -1,0 +1,397 @@
+/* ───────── できごと（一覧・編集シート・カテゴリの札） ─────────
+ * 色は気分にだけ使う（日ごとの見出しの月の形）。カテゴリは墨の札にして、色の意味を増やさない。
+ */
+
+/* 絞り込みの札（横にスクロール。画面の端まで流す） */
+.ev-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 -20px;
+  padding: 2px 20px 6px;
+  scroll-padding-inline: 20px;
+}
+.ev-filter {
+  flex: none;
+  white-space: nowrap;
+}
+.ev-filter[aria-current='true'] {
+  background: var(--foreground);
+  border-color: var(--foreground);
+  color: var(--background);
+  font-weight: 700;
+}
+.ev-filter-sep {
+  flex: none;
+  width: 1px;
+  margin: 8px 2px;
+  background: var(--border);
+}
+
+/* 絞り込み中の件数 */
+.ev-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 4px;
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.ev-summary b {
+  color: var(--foreground);
+}
+
+/* 日ごとのまとまり */
+.ev-day + .ev-day {
+  margin-top: 18px;
+}
+.ev-day-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 2px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.ev-day-date {
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+.ev-day-today {
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+.ev-day-link {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding-left: 8px;
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+/* 1 件 */
+.ev-row {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--hairline);
+  text-align: left;
+  transition: opacity 0.15s;
+}
+.ev-row:active {
+  opacity: 0.65;
+}
+.ev-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.ev-time {
+  flex: none;
+  width: 3.2em;
+  padding-top: 3px;
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ev-time[data-none='true'] {
+  color: var(--faint);
+}
+.ev-main {
+  flex: 1;
+  min-width: 0;
+}
+.ev-title {
+  display: block;
+  font-family: 'Shippori Mincho', serif;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.ev-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.ev-cat {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 0.6875rem;
+  color: var(--muted);
+}
+.ev-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ev-star {
+  flex: none;
+  margin-top: 4px;
+  color: var(--gold);
+}
+
+/* 編集シート（下から出る <dialog>） */
+/* 開いている間は、後ろの画面をスクロールさせない */
+html:has(.ev-sheet[open]) {
+  overflow: hidden;
+}
+.ev-sheet {
+  margin: auto auto 0;
+  width: min(100%, 560px);
+  max-width: 100%;
+  max-height: min(92dvh, 820px);
+  padding: 0;
+  border: none;
+  border-radius: 24px 24px 0 0;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 -12px 40px rgba(20, 22, 18, 0.18);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ev-sheet[open] {
+  animation: ev-sheet-up 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.ev-sheet::backdrop {
+  background: rgba(20, 22, 18, 0.42);
+}
+@keyframes ev-sheet-up {
+  from {
+    transform: translateY(28px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.ev-sheet-body {
+  padding: 10px 20px calc(22px + env(safe-area-inset-bottom));
+}
+.ev-grabber {
+  width: 40px;
+  height: 4px;
+  margin: 0 auto 8px;
+  border-radius: 4px;
+  background: var(--border);
+}
+.ev-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.ev-sheet-title {
+  font-family: 'Shippori Mincho', serif;
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.ev-sheet-date {
+  display: block;
+  margin-top: 2px;
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.ev-field {
+  display: block;
+  margin-top: 14px;
+}
+.ev-field-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.ev-field-hint {
+  font-weight: 500;
+  color: var(--muted-2);
+}
+/* iOS は 16px 未満の入力欄で画面を拡大するので、文字は 1rem にする */
+.ev-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.ev-input[type='date'],
+.ev-input[type='time'] {
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+}
+.ev-input::-webkit-date-and-time-value {
+  text-align: left;
+}
+.ev-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+.ev-input::placeholder {
+  color: var(--muted-2);
+}
+.ev-textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+.ev-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.ev-time-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ev-star-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin-top: 14px;
+  padding: 0 14px 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ev-star-toggle[aria-pressed='true'] {
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--border));
+}
+.ev-star-toggle[aria-pressed='true'] svg {
+  color: var(--gold);
+}
+.ev-star-toggle:focus-visible,
+.ev-cat-choice:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.ev-error {
+  margin-top: 12px;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--danger);
+}
+.ev-source {
+  margin-top: 14px;
+  font-size: 0.6875rem;
+  color: var(--muted-2);
+  text-align: center;
+}
+.ev-confirm {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+}
+.ev-confirm p {
+  margin-bottom: 10px;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--danger);
+}
+.btn-danger {
+  background: var(--danger);
+  color: var(--surface);
+}
+
+/* カテゴリの札（選ぶとき） */
+.ev-cat-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ev-cat-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted);
+  transition: background-color 0.15s, color 0.15s;
+}
+.ev-cat-choice[aria-pressed='true'] {
+  background: var(--foreground);
+  border-color: var(--foreground);
+  color: var(--background);
+  font-weight: 700;
+}
+.ev-cat-choice:disabled {
+  opacity: 0.4;
+}
+.ev-cat-choices[data-size='sm'] .ev-cat-choice {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ev-sheet[open] {
+    animation: none;
+  }
+  .ev-row,
+  .ev-cat-choice {
+    transition: none;
+  }
+}
+
+/* 日記の詳細画面の小さな目次（行を詰める。最後の行の罫は引かない） */
+.ev-compact .ev-row {
+  padding: 9px 0;
+}
+.ev-compact li:last-child .ev-row {
+  border-bottom: none;
+}

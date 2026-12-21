@@ -16,9 +16,14 @@ import { todayJST } from '@/lib/jst'
 import { planDateRollover } from '@/lib/checkin-rollover'
 import { clearReflectionCache, requestReflection } from '@/lib/reflection-prefetch'
 import { analyzeKept, composeBullets, composeRaw, inputKey, type ComposeInput, type DraftMode } from '@/lib/draft-compose'
+import { candidatesFromState, eventInputKey, toEventRows, type DayEventInsert } from '@/lib/event-candidates'
+import { requestEventSuggestions } from '@/lib/event-suggest'
+import { fetchDayEventTitles, saveCandidateEvents } from '@/lib/day-events'
 import ReflectionQuestion from '@/components/checkin/ReflectionQuestion'
 import { GeneratingView, ReadingView } from '@/components/draft/WaitingViews'
 import SavedView from '@/components/draft/SavedView'
+import type { EventsSaveState } from '@/components/draft/SavedView'
+import EventCandidates from '@/components/draft/EventCandidates'
 import DraftHeader from '@/components/draft/DraftHeader'
 import DraftNotice, { type DraftNoticeKind } from '@/components/draft/DraftNotice'
 import DraftModePicker from '@/components/draft/DraftModePicker'
@@ -44,6 +49,16 @@ function currentEntryDate(): string {
   return st.targetDate ?? st.checkinDate ?? todayJST()
 }
 
+/** その日に登録済みのできごとの題名。'unavailable' = テーブルがまだ無い（マイグレーション前）ので、できごとの欄を出さない */
+type EventTitles = { date: string; titles: string[] } | 'unavailable'
+
+/** 保存と一緒に一覧へ送る できごと（ストアの最新値から作る。本人が外したもの・題名を読めていない日は送らない） */
+function eventRowsToSave(date: string, titles: EventTitles | null): DayEventInsert[] {
+  const st = useCheckinStore.getState()
+  if (!st.eventsEnabled || !titles || titles === 'unavailable' || titles.date !== date) return []
+  return toEventRows(date, candidatesFromState(st, date, titles.titles))
+}
+
 /** 保存待ちの間に対象日・入力・本文が変わったら、古い保存で消さない。 */
 function currentSaveSnapshot(): string {
   const st = useCheckinStore.getState()
@@ -64,6 +79,7 @@ export default function DraftPage() {
     freeform,
     reflectionQ,
     reflectionA,
+    checkinDate,
     targetDate,
     draftResult,
     editedDraft,
@@ -80,6 +96,12 @@ export default function DraftPage() {
     setDraftInputKey,
     addAiText,
     setAiText,
+    pickedEvents,
+    eventSuggestions,
+    eventChoices,
+    eventsEnabled,
+    setEventChoice,
+    setEventsEnabled,
     reset,
   } = useCheckinStore()
   const notificationsEnabled = useSettingsStore((s) => s.settings.notificationsEnabled)
@@ -97,6 +119,10 @@ export default function DraftPage() {
   const [compareOpen, setCompareOpen] = useState(false)
   // 配信中の表示。端末にも draftIncomplete と一緒に保存し、離脱後も途中の言葉を回復できる。
   const [streamText, setStreamText] = useState('')
+  // できごと: その日に登録済みの題名・候補を探している最中か・保存のあとに一覧へ送った結果
+  const [eventTitles, setEventTitles] = useState<EventTitles | null>(null)
+  const [suggestingEvents, setSuggestingEvents] = useState(false)
+  const [eventsSave, setEventsSave] = useState<EventsSaveState | null>(null)
 
   const abortRef = useRef<AbortController | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -107,6 +133,11 @@ export default function DraftPage() {
   const saveRef = useRef(0)
   const savingRef = useRef(false)
   const savedRef = useRef(false)
+  const eventsRef = useRef(0)
+  const eventsSaveRef = useRef(0)
+  // 保存ボタンを押した時点の値を、再描画前の古いハンドラからでも読めるように持っておく
+  const eventTitlesRef = useRef<EventTitles | null>(null)
+  const eventRowsRef = useRef<DayEventInsert[]>([])
   // 画面にいるか（離脱後の内省・生成・保存の完了で新しい入力を変更しない）。
   const mountedRef = useRef(false)
 
@@ -123,6 +154,22 @@ export default function DraftPage() {
   )
   const kept = useMemo(() => analyzeKept(original, editedDraft, aiSource), [original, editedDraft, aiSource])
 
+  // できごとの候補。欄は、その日に登録済みの題名を読めてから出す（テーブルがまだ無いときは出さない）。
+  // 本文を打つたびに作り直さないよう、材料が変わったときだけ作る
+  const entryDate = targetDate ?? checkinDate ?? todayJST()
+  const showEvents = eventTitles !== null && eventTitles !== 'unavailable' && eventTitles.date === entryDate
+  const candidates = useMemo(
+    () =>
+      eventTitles && eventTitles !== 'unavailable' && eventTitles.date === entryDate
+        ? candidatesFromState(
+            { events, challenges, gratitude, freeform, pickedEvents, eventSuggestions, eventChoices },
+            entryDate,
+            eventTitles.titles
+          )
+        : [],
+    [events, challenges, gratitude, freeform, pickedEvents, eventSuggestions, eventChoices, eventTitles, entryDate]
+  )
+
   useEffect(() => {
     const abort = abortRef
     const gen = genRef
@@ -130,6 +177,7 @@ export default function DraftPage() {
     const reflection = reflectionRef
     const save = saveRef
     const saving = savingRef
+    const eventLoads = eventsRef
     mountedRef.current = true
     let active = true
     const initialize = () => {
@@ -160,6 +208,8 @@ export default function DraftPage() {
       hasEntryWithWords(date)
         .then((exists) => { if (sameEntry()) setWillAppend(exists) })
         .catch(() => { if (sameEntry()) setWillAppend(false) })
+      // できごとの候補は、清書・内省の問いと並行して用意する（どちらも待たせない）
+      loadEvents()
 
       if (st.editedDraft || st.draftResult || st.draftIncomplete) {
         const key = inputKey(currentComposeInput())
@@ -196,6 +246,7 @@ export default function DraftPage() {
       rewrite.current++
       reflection.current++
       save.current++
+      eventLoads.current++
       saving.current = false
       const st = useCheckinStore.getState()
       if (st.isGenerating) st.setIsGenerating(false)
@@ -345,6 +396,68 @@ export default function DraftPage() {
     }
   }
 
+  /**
+   * できごとの候補の材料を集める。どちらも失敗しても日記の流れは止めない:
+   * ① その日に登録済みのできごとの題名（重なる候補を出さない。テーブルがまだ無ければ、できごとの欄を出さない）
+   * ② 本人の入力から見つけた候補（入力が変わらなければ聞き直さない。結果は入力の鍵と一緒にストアに残る）
+   */
+  const loadEvents = () => {
+    const id = ++eventsRef.current
+    const st = useCheckinStore.getState()
+    const version = st.resetVersion
+    const date = currentEntryDate()
+    const input = st.getInput()
+    const key = eventInputKey(input)
+    const isCurrent = () => mountedRef.current && id === eventsRef.current && useCheckinStore.getState().resetVersion === version
+    const showTitles = (value: EventTitles) => {
+      if (!isCurrent() || currentEntryDate() !== date) return
+      eventTitlesRef.current = value
+      setEventTitles(value)
+    }
+    fetchDayEventTitles(date)
+      .then((titles) => showTitles(titles === null ? 'unavailable' : { date, titles }))
+      .catch((err) => {
+        // 読めなくても候補は出す（重なりは保存のときの鍵で防げる）
+        console.warn('その日のできごとを読めませんでした:', err)
+        showTitles({ date, titles: [] })
+      })
+
+    if (st.eventSuggestions?.key === key) return
+    setSuggestingEvents(true)
+    requestEventSuggestions(input)
+      .then((result) => {
+        if (!isCurrent()) return
+        // 待っている間に入力が変わったら、古い入力の候補で上書きしない
+        if (eventInputKey(useCheckinStore.getState().getInput()) === key) {
+          useCheckinStore.getState().setEventSuggestions({ key, ...result })
+        }
+      })
+      .catch(() => { /* requestEventSuggestions は失敗を投げない。念のため */ })
+      .finally(() => { if (isCurrent()) setSuggestingEvents(false) })
+  }
+
+  /** 一覧へ送ったできごとの結果を、保存のあとの画面に出す（日記の保存とは別。失敗しても日記は保存済み） */
+  const trackEventsSave = (saving: Promise<void>, rows: DayEventInsert[]) => {
+    const id = ++eventsSaveRef.current
+    eventRowsRef.current = rows
+    setEventsSave({ status: 'saving', count: rows.length })
+    saving.then(
+      () => {
+        if (mountedRef.current && id === eventsSaveRef.current) setEventsSave({ status: 'saved', count: rows.length })
+      },
+      (err) => {
+        console.warn('できごとを一覧に残せませんでした:', err)
+        if (mountedRef.current && id === eventsSaveRef.current) setEventsSave({ status: 'failed', count: rows.length })
+      }
+    )
+  }
+
+  // 同じ鍵のできごとは二重にならないので、何度やり直しても重ならない
+  const retryEventsSave = () => {
+    const rows = eventRowsRef.current
+    if (rows.length > 0) trackEventsSave(saveCandidateEvents(rows), rows)
+  }
+
   // 生成前の内省質問ゲート。問いは入力中に先読みしてあるので、たいていすぐ届く。
   // 不要・失敗・遅延（7秒）なら黙って生成へ進む（requestReflection は例外を投げず、絶対にブロックしない）
   const startReflectionThenGenerate = async () => {
@@ -479,6 +592,8 @@ export default function DraftPage() {
 
     const input = st.getInput()
     const entryDate = currentEntryDate()
+    // 一覧へ送るできごとは、押した時点の候補で確定する（保存を待つ間に選び直しても、送るのはこの時点のもの）
+    const eventRows = eventRowsToSave(entryDate, eventTitlesRef.current)
     // 内省Q&Aは DB 列を増やさず freeform に畳んで残す（将来のAI分析の材料にする）
     const freeformToSave = withReflection(input.freeform, st.reflectionQ ?? '', st.reflectionA ?? '')
 
@@ -510,8 +625,14 @@ export default function DraftPage() {
         syncSavedEntry(result.tags)
       }
 
+      // 日記は保存できた。できごとは、この画面がこのあとどうなっても送る（入力が変わって下書きを消さない場合も）
+      const eventsSaving = eventRows.length > 0 ? saveCandidateEvents(eventRows) : null
+
       // 保存が届いても、離脱後・リセット後・別入力への切替後の下書きは消さない。
-      if (!canClearDraft()) return
+      if (!canClearDraft()) {
+        eventsSaving?.catch((err) => console.warn('できごとを一覧に残せませんでした:', err))
+        return
+      }
       savedRef.current = true
       genRef.current++
       rewriteRef.current++
@@ -530,6 +651,7 @@ export default function DraftPage() {
       markSaveEcho(entryDate, input.mood)
       // 「追記しました」と出すのは、実際に言葉が足されたときだけ（保存のやり直しで何も足されなかったときは出さない）
       setSaved({ date: entryDate, merged: result.appended, mood: input.mood })
+      if (eventsSaving) trackEventsSave(eventsSaving, eventRows)
     } catch (err) {
       console.error('保存エラー:', err)
       if (!canClearDraft()) return
@@ -577,6 +699,8 @@ export default function DraftPage() {
         merged={saved.merged}
         isToday={saved.date === todayJST()}
         showReminderNudge={!notificationsEnabled}
+        events={eventsSave}
+        onRetryEvents={retryEventsSave}
       />
     )
   }
@@ -637,6 +761,18 @@ export default function DraftPage() {
         {/* AI書き直し（任意。AI らしく膨らませたい日に） */}
         <RewriteButtons activeKey={rewritingKey} disabled={busy} error={rewriteError} onRewrite={handleRewrite} />
       </div>
+
+      {showEvents && (
+        <EventCandidates
+          candidates={candidates}
+          enabled={eventsEnabled}
+          searching={suggestingEvents}
+          disabled={busy}
+          onEnabledChange={setEventsEnabled}
+          onToggle={(c) => setEventChoice(c.key, { on: !c.on, categories: c.categories })}
+          onCategoriesChange={(c, categories) => setEventChoice(c.key, { on: c.on, categories })}
+        />
+      )}
 
       <SaveActions
         willAppend={willAppend}
